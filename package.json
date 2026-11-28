@@ -1,0 +1,8 @@
+{
+  "name": "surviving-in-the-desert",
+  "version": "1.0.0",
+  "description": "사막에서 살아남기 - 팀 소통·협업 워크숍 게임 웹앱",
+  "private": true,
+  "scripts": { "start": "node server.js", "test": "node --test test/*.test.js" },
+  "engines": { "node": ">=18" }
+}

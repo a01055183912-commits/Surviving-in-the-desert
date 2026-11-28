@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7ecd5">
+<title>사막에서 살아남기</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <div id="top"></div>
+  <div id="main"></div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="/common.js"></script>
+<script>
+'use strict';
+const S = D.STORY;
+const $ = (s) => document.querySelector(s);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* 저장 불가 환경 */ } },
+};
+
+let pid = store.get('desert_pid') || '';
+let view = null;
+let lastSig = '';
+let soloDraft = [];
+let teamDraft = [];
+let wasLeader = false;
+let noteDraft = '';
+let noteTarget = '';
+let roleFlipped = false;
+let joinTeam = 0;
+let busy = false;
+let soloInit = false;
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+const post = async (url, body) => {
+  try { return await D.api('POST', url, Object.assign({ pid }, body)); }
+  catch (e) { toast(e.message); if (e.status === 401) { pid = ''; store.set('desert_pid', ''); } throw e; }
+};
+
+// ------------------------------------------------------------ 폴링
+async function poll() {
+  try {
+    const v = await D.api('GET', '/api/state?pid=' + encodeURIComponent(pid));
+    D.syncClock(v.now);
+    view = v;
+    if (!v.me && pid) { pid = ''; store.set('desert_pid', ''); }
+    if (v.me) {
+      if (!soloInit) {
+        soloInit = true;
+        const saved = store.get('desert_solo_' + pid);
+        soloDraft = v.me.ranking ? v.me.ranking.slice() : (saved ? JSON.parse(saved) : []);
+      }
+      if (v.me.isLeader && !wasLeader) teamDraft = (v.team.ranking || []).slice();
+      wasLeader = v.me.isLeader;
+    }
+    const sig = JSON.stringify(Object.assign({}, v, { now: 0 }));
+    if (sig !== lastSig) { lastSig = sig; render(); }
+    tick();
+  } catch (_) {
+    $('#top').innerHTML = '<div class="topbar"><span class="who">⚠️ 서버에 연결 중…</span></div>';
+    lastSig = '';
+  }
+}
+function tick() {
+  const el = $('#tm');
+  if (!el || !view) return;
+  const r = D.remaining(view.phaseEndsAt);
+  if (r == null) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  el.textContent = r > 0 ? D.fmt(r) : '시간 종료';
+  el.classList.toggle('low', r <= 60000);
+}
+
+// ------------------------------------------------------------ 렌더링
+function keepFocus(fn) {
+  const a = document.activeElement;
+  const id = a && a.id;
+  const sel = a && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null;
+  fn();
+  if (id) {
+    const n = document.getElementById(id);
+    if (n) { n.focus(); if (sel && n.setSelectionRange) try { n.setSelectionRange(sel[0], sel[1]); } catch (_) { /* ignore */ } }
+  }
+}
+
+function render() {
+  keepFocus(() => {
+    const v = view;
+    if (!v.me) { $('#top').innerHTML = ''; $('#main').innerHTML = joinHtml(); bindJoin(); return; }
+    $('#top').innerHTML = `<div class="topbar"><span class="who">${D.esc(v.me.teamName)}팀 · ${D.esc(v.me.name)}${v.me.isLeader ? ' 👑' : ''}</span><span class="tag sun">${D.PHASE_LABEL[v.phase]}</span><span id="tm" class="timer hidden"></span></div>`;
+    const fn = { lobby, story, solo, team, reveal, debrief }[v.phase];
+    $('#main').innerHTML = fn();
+    bindScreen();
+  });
+}
+
+// ---- 입장
+function joinHtml() {
+  const v = view;
+  const name = store.get('desert_name') || '';
+  return `
+  <div class="hero"><div class="big">🏜️</div><h1>사막에서 살아남기</h1>
+    <p class="muted">비행기가 사막에 뚝! 우리 팀의 생존율을 높여라</p></div>
+  <div class="card">
+    <label for="name">내 이름 (또는 별명)</label>
+    <input id="name" type="text" maxlength="12" placeholder="예: 김중구" value="${D.esc(name)}" autocomplete="off">
+    <label>우리 팀</label>
+    <div class="teamgrid">${Array.from({ length: v.teamCount }, (_, i) => `<button class="teambtn ${joinTeam === i + 1 ? 'on' : ''}" data-team="${i + 1}">${i + 1}조 · ${D.esc(v.teamNames[i % v.teamNames.length])}</button>`).join('')}</div>
+    <p style="margin-top:16px"><button id="joinBtn" class="btn block">사막으로 출발! 🛫</button></p>
+  </div>`;
+}
+function bindJoin() {
+  document.querySelectorAll('[data-team]').forEach((b) => {
+    b.onclick = () => { joinTeam = Number(b.dataset.team); store.set('desert_name', $('#name').value); lastSig = ''; render(); };
+  });
+  $('#joinBtn').onclick = async () => {
+    const name = $('#name').value.trim();
+    if (!name) return toast('이름을 입력해 주세요.');
+    if (!joinTeam) return toast('팀을 선택해 주세요.');
+    store.set('desert_name', name);
+    try {
+      const r = await D.api('POST', '/api/join', { name, team: joinTeam, pid });
+      pid = r.pid; store.set('desert_pid', pid); soloDraft = []; soloInit = false; lastSig = ''; poll();
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// ---- 공통 조각
+const storyBlock = (lines) => lines.map((l) => `<p>${D.esc(l)}</p>`).join('');
+const dialog = (arr) => arr.map((d) => `<div class="quote"><b>${D.esc(d.who)}</b><br>${D.esc(d.say)}</div>`).join('');
+const rulesHtml = () => S.rules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('');
+function membersHtml(v) {
+  return `<div class="members">${v.team.members.map((m) => `<div class="member"><span class="nm">${D.esc(m.name)}${m.isLeader ? ' 👑' : ''}${m.id === v.me.id ? ' (나)' : ''}</span></div>`).join('')}</div>`;
+}
+
+function lobby() {
+  const v = view;
+  return `<div class="hero"><div class="big">✅</div><h1>입장 완료!</h1>
+    <p>잠시 후 강사님이 시작하면 화면이 바뀝니다.</p></div>
+    <div class="card"><h3>${D.esc(v.me.teamName)}팀 · 지금 ${v.team.members.length}명</h3>${membersHtml(v)}</div>
+    <p class="center muted">전체 접속 ${v.counts.joined}명</p>`;
+}
+
+function story() {
+  const v = view;
+  return `<div class="card night story"><h2>✈️ ${S.openingTitle}</h2>${storyBlock(S.opening)}</div>
+  <div class="card"><h3>${S.factsTitle}</h3><div class="facts">${S.facts.map((f) => `<div class="fact"><b>${f.n}.</b> ${f.t}<br><span class="muted">${f.s}</span></div>`).join('')}</div></div>
+  <div class="card"><h3>기체에 남은 물건 15가지</h3><div class="pool">${v.items.map((i) => `<span class="chip"><span class="e">${i.emoji}</span>${D.esc(i.name)}</span>`).join('')}</div></div>
+  <p class="center muted">곧 1단계가 시작됩니다…</p>`;
+}
+
+function roleCard() {
+  const r = view.me.role;
+  return `<div class="rolecard ${roleFlipped ? 'flip' : ''}" id="role"><div class="inner">
+    <div class="face front"><div class="icon">🎴</div>내 역할 카드<br><span style="font-weight:400;font-size:.85rem">눌러서 확인 (다른 사람에겐 비밀!)</span></div>
+    <div class="face back"><div class="icon">${r.icon}</div><b>${D.esc(r.title)}</b><i style="margin:4px 0">${D.esc(r.line)}</i>
+      <span class="tag sun">미션</span><div style="margin-top:4px">${D.esc(r.mission)}</div></div>
+  </div></div>`;
+}
+
+function solo() {
+  const v = view;
+  const done = !!v.me.ranking;
+  const ok = soloDraft.length === 15;
+  return `<div class="card night story"><h2>${S.act1Title}</h2>${dialog(S.act1)}<p>${D.esc(S.act1After)}</p></div>
+  <div class="card"><h2>1단계 · 조용히 나만의 답 정하기</h2>
+    <p>아직 옆 사람과 이야기하지 마세요. 살아남는 데 가장 중요한 순서대로 1위~15위를 정합니다. 가장 중요한 건 <b>왜 이걸 1위로 했지?</b> 라는 나만의 이유를 하나씩 생각해 두는 것입니다.</p></div>
+  ${roleCard()}
+  <div class="card"><div id="editor"></div></div>
+  <div style="position:sticky;bottom:12px">
+    <button id="submitSolo" class="btn block night" ${ok ? '' : 'disabled'}>${done ? '✅ 제출함 · 수정해서 다시 제출' : ok ? '내 순위 제출하기' : `순위를 모두 정해 주세요 (${soloDraft.length}/15)`}</button>
+  </div>`;
+}
+
+function team() {
+  const v = view;
+  const t = v.team;
+  const roleMini = `<div class="card sun"><b>${v.me.role.icon} 내 미션</b> · ${D.esc(v.me.role.mission)}</div>`;
+  const head = `<div class="card night story"><h2>${S.act2Title}</h2>${dialog(S.act2)}<p>${D.esc(S.act2After)}</p></div>
+    <div class="card"><h2>2단계 · 투표 금지! 가위바위보 금지!</h2>${rulesHtml()}</div>${roleMini}`;
+  if (v.me.isLeader) return head + leaderTools();
+  const leaderName = (t.members.find((m) => m.isLeader) || {}).name || '팀장';
+  return `${head}
+  <div class="card"><h3>팀 합의 순위 <span class="tag ${t.locked ? 'ok' : ''}">${t.locked ? '확정됨' : '논의 중'}</span></h3>
+    <p class="muted">👑 ${D.esc(leaderName)}님 폰에서 입력합니다. 입으로 의견을 말해 주세요!</p>
+    ${D.rankListHtml(t.ranking, v.items)}</div>
+  <p class="center"><button id="claim" class="btn ghost small">내가 팀장 맡기</button></p>`;
+}
+
+function leaderTools() {
+  const v = view;
+  const t = v.team;
+  const locked = t.locked;
+  const others = t.members;
+  if (!noteTarget && t.minority.pid) { noteTarget = t.minority.pid; noteDraft = t.minority.note; }
+  return `
+  <div class="card good"><b>👑 당신은 팀장입니다.</b> 팀이 이야기로 합의한 순위를 입력해 주세요. 다른 팀원은 이 화면을 실시간으로 봅니다.</div>
+  <div class="card"><h3>팀 합의 순위 ${locked ? '<span class="tag ok">확정됨</span>' : ''}</h3>
+    ${locked ? D.rankListHtml(t.ranking, v.items) : '<div id="editor"></div>'}
+    ${!locked && v.me.ranking ? '<p class="center" style="margin-top:10px"><button id="loadMine" class="btn ghost small">내 개인 순위로 시작하기</button></p>' : ''}
+  </div>
+  <div class="card"><h3>🗣️ 전원 발언 체크 <span class="muted" style="font-weight:400">(한 번 이상 의견을 낸 팀원)</span></h3>
+    <div class="members">${others.map((m) => `<div class="member"><span class="nm">${D.esc(m.name)}${m.id === v.me.id ? ' (나)' : ''}</span><label><input type="checkbox" data-speak="${m.id}" ${m.spoke ? 'checked' : ''} ${locked ? 'disabled' : ''}> 발언함</label></div>`).join('')}</div>
+    <p class="muted" style="font-size:.85rem">모두 체크하면 15점. 한 명 빠질 때마다 -3점.</p></div>
+  <div class="card"><h3>💡 소수 의견 채택 <span class="muted" style="font-weight:400">(막내·조용한 팀원의 의견이 순위에 반영됐다면)</span></h3>
+    <select id="minTarget" ${locked ? 'disabled' : ''}><option value="">해당 없음</option>${others.map((m) => `<option value="${m.id}" ${noteTarget === m.id ? 'selected' : ''}>${D.esc(m.name)}</option>`).join('')}</select>
+    <label for="minNote">이 의견 덕분에 바뀐 순위는? (예: 신입 덕분에 낙하산을 5위로)</label>
+    <textarea id="minNote" rows="2" maxlength="80" ${locked ? 'disabled' : ''}>${D.esc(noteDraft)}</textarea>
+    <p class="muted" style="font-size:.85rem">진행자가 확인하면 15점!</p></div>
+  <div style="position:sticky;bottom:12px">
+    ${locked
+      ? '<button id="unlock" class="btn block ghost">✏️ 수정하기</button>'
+      : `<button id="lock" class="btn block night" ${t.ranking.length === 15 ? '' : 'disabled'}>${t.ranking.length === 15 ? '🔒 팀 순위 확정하기' : `순위를 모두 정해 주세요 (${t.ranking.length}/15)`}</button>`}
+  </div>`;
+}
+
+function reveal() {
+  const v = view;
+  const step = v.revealStep;
+  let h = '';
+  if (step === 0) {
+    h += `<div class="card sun story"><h2>🧭 ${S.hint.title}</h2>${S.hint.lines.map((l) => `<p>${l}</p>`).join('')}
+      ${S.hint.strategies.map((l) => `<div class="quote">${D.esc(l)}</div>`).join('')}</div>
+      <p class="center muted">정답 순위를 하나씩 공개합니다…</p>`;
+    return h;
+  }
+  const mine = v.me.ranking || [];
+  const teamR = v.team.ranking || [];
+  h += '<h2 style="margin-top:14px">생존 전문가의 정답</h2>';
+  h += v.answers.map((a) => {
+    const it = v.items.find((i) => i.id === a.id);
+    const mi = mine.indexOf(a.id) + 1;
+    const ti = teamR.indexOf(a.id) + 1;
+    return `<div class="answer ${a.rank >= 14 ? 'danger' : ''}"><span class="no">${a.rank}</span><span class="e">${it.emoji}</span><span class="tx"><b>${D.esc(it.name)}</b><span>${D.esc(a.reason)}</span></span>
+      <span class="diff">나 <b>${mi ? mi + '위' : '-'}</b>팀 <b>${ti ? ti + '위' : '-'}</b></span></div>`;
+  }).join('');
+  if (step >= 4 && v.results) h += myResultHtml();
+  if (step >= 5 && v.results) h += boardCards();
+  return h;
+}
+
+function myResultHtml() {
+  const v = view;
+  const r = v.results;
+  const t = r.myTeam;
+  const me = r.me;
+  if (!t) return '';
+  return `<div class="card sun"><h2>📊 점수 확인</h2>
+    <div class="scorebox">
+      <div><div class="v">${me ? me.best5 + '/5' : '-'}</div><div class="l">내 베스트5 적중 (혼자)</div></div>
+      <div><div class="v">${t.best5}/5</div><div class="l">우리 팀 베스트5 적중</div></div>
+      <div><div class="v">${me ? me.err : '-'}</div><div class="l">내 오차점수 (낮을수록 좋음)</div></div>
+      <div><div class="v">${t.teamErr}</div><div class="l">팀 오차점수</div></div>
+    </div>
+    <p class="muted" style="margin-top:8px">${t.indivAvg != null ? `팀원 개인 평균 오차 ${t.indivAvg} → 팀 합의 오차 ${t.teamErr}. ${t.beatBest ? '🎉 팀이 팀 내 최고 개인보다도 좋았어요!' : t.improve > 0 ? '함께 정한 답이 평균보다 좋았어요.' : '이번엔 혼자가 더 나았어요. 토론에서 놓친 건 없었을까요?'}` : '개인 순위를 낸 팀원이 없어요.'}</p>
+  </div>
+  <div class="card"><h3>우리 팀 점수 <span class="tag sun">${t.place}위</span></h3>
+    <div class="center"><span class="bignum">${t.total}</span><span class="muted"> / 100</span></div>
+    <div class="scorebox">
+      <div><div class="v">${t.A}</div><div class="l">A. 팀 정확도 /40</div></div>
+      <div><div class="v">${t.B}</div><div class="l">B. 시너지 /30</div></div>
+      <div><div class="v">${t.C1}</div><div class="l">C. 전원 발언 /15 (${t.spokeCount}/${t.memberCount}명)</div></div>
+      <div><div class="v">${t.C2}</div><div class="l">C. 소수 의견 채택 /15</div></div>
+    </div></div>`;
+}
+
+function boardCards() {
+  const v = view;
+  return `<div class="card"><h2>🏆 팀 순위</h2>${D.leaderboardHtml(v.results.teams, v.me.team)}</div>
+    <div class="card"><h2>🧠 집단 지성의 비밀</h2><p>${D.esc(S.secret)}</p>${D.wisdomHtml(v.results.teams)}</div>`;
+}
+
+function debrief() {
+  const v = view;
+  return `${v.results ? boardCards() : ''}
+  <div class="card night story"><h2>🚁 구조 완료!</h2>${storyBlock(S.ending)}${dialog(S.endingDialog)}<p><b>${D.esc(S.endingMessage)}</b></p></div>
+  <div class="card"><h2>사막에서도, 일터에서도 똑같아요</h2>
+    <div class="card good" style="margin:8px 0"><b>😊 팀을 살리는 행동</b><ul>${S.helpful.map((x) => `<li>${D.esc(x)}</li>`).join('')}</ul></div>
+    <div class="card" style="margin:8px 0;background:#eee9de"><b>😶 팀을 힘들게 하는 행동</b><ul>${S.harmful.map((x) => `<li>${D.esc(x)}</li>`).join('')}</ul></div></div>
+  <div class="card"><h2>💬 우리 팀과 이야기해 봐요</h2><ol>${S.debrief.map((q) => `<li style="margin:6px 0">${D.esc(q)}</li>`).join('')}</ol></div>
+  <div class="card sun center"><h3>오늘 발견한 것</h3>${S.takeaways.map((x) => `<p>✔ ${D.esc(x)}</p>`).join('')}<p style="font-weight:800;font-size:1.1rem;margin-top:12px">${D.esc(S.closing)}</p></div>`;
+}
+
+// ------------------------------------------------------------ 이벤트 연결
+let teamTimer = null;
+function saveTeam() {
+  clearTimeout(teamTimer);
+  teamTimer = setTimeout(() => post('/api/team/rank', { ranking: teamDraft }).catch(() => {}), 250);
+}
+function bindScreen() {
+  const v = view;
+  const ed = $('#editor');
+  if (v.phase === 'solo' && ed) {
+    D.mountRankEditor(ed, v.items, () => soloDraft, (l) => { soloDraft = l; store.set('desert_solo_' + pid, JSON.stringify(l)); }, () => {
+      const b = $('#submitSolo');
+      const ok = soloDraft.length === 15;
+      b.disabled = !ok;
+      b.textContent = ok ? (v.me.ranking ? '내 순위 다시 제출하기' : '내 순위 제출하기') : `순위를 모두 정해 주세요 (${soloDraft.length}/15)`;
+    });
+    $('#submitSolo').onclick = async () => {
+      if (busy) return; busy = true;
+      try { await post('/api/solo', { ranking: soloDraft }); toast('제출 완료! 다른 팀원을 기다려요 ✅'); poll(); } catch (_) { /* toast 처리됨 */ }
+      busy = false;
+    };
+    const role = $('#role');
+    if (role) role.onclick = () => { roleFlipped = !roleFlipped; role.classList.toggle('flip', roleFlipped); };
+  }
+  if (v.phase === 'team') {
+    if (ed) D.mountRankEditor(ed, v.items, () => teamDraft, (l) => { teamDraft = l; }, () => {
+      saveTeam();
+      const b = $('#lock');
+      if (b) { b.disabled = teamDraft.length !== 15; b.textContent = teamDraft.length === 15 ? '🔒 팀 순위 확정하기' : `순위를 모두 정해 주세요 (${teamDraft.length}/15)`; }
+    });
+    const claim = $('#claim');
+    if (claim) claim.onclick = async () => { if (confirm('내가 팀장을 맡을까요?')) { await post('/api/team/claim', {}); poll(); } };
+    const load = $('#loadMine');
+    if (load) load.onclick = async () => { teamDraft = v.me.ranking.slice(); await post('/api/team/rank', { ranking: teamDraft }); lastSig = ''; poll(); };
+    document.querySelectorAll('[data-speak]').forEach((c) => {
+      c.onchange = async () => { await post('/api/team/speak', { target: c.dataset.speak, value: c.checked }); poll(); };
+    });
+    const sel = $('#minTarget'); const note = $('#minNote');
+    if (sel && note) {
+      const sendMin = async () => { noteTarget = sel.value; noteDraft = note.value; await post('/api/team/minority', { target: sel.value, note: note.value }); };
+      sel.onchange = sendMin;
+      note.oninput = () => { noteDraft = note.value; };
+      note.onblur = sendMin;
+    }
+    const lock = $('#lock');
+    if (lock) lock.onclick = async () => {
+      clearTimeout(teamTimer);
+      try { await post('/api/team/rank', { ranking: teamDraft }); await post('/api/team/lock', { locked: true }); toast('팀 순위를 확정했어요 🔒'); poll(); } catch (_) { /* toast 처리됨 */ }
+    };
+    const unlock = $('#unlock');
+    if (unlock) unlock.onclick = async () => { await post('/api/team/lock', { locked: false }); poll(); };
+  }
+}
+
+setInterval(poll, 1500);
+setInterval(tick, 500);
+poll();
+</script>
+</body>
+</html>
