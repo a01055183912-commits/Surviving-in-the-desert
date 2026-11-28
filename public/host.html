@@ -9,6 +9,7 @@
 <body>
 <div id="root"></div>
 <div id="toast" class="toast hidden"></div>
+<script src="/qrcode.js"></script>
 <script src="/common.js"></script>
 <script>
 'use strict';
@@ -20,6 +21,30 @@ try { pin = sessionStorage.getItem('desert_pin') || ''; } catch (_) { /* ignore 
 let view = null;
 let info = null;
 let lastSig = '';
+let showQr = false;
+let joinUrl = '';
+try { joinUrl = localStorage.getItem('desert_joinurl') || ''; } catch (_) { /* ignore */ }
+
+function candidateUrls() {
+  const isLocal = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  const list = [];
+  if (!isLocal) list.push(location.origin);
+  if (info) info.urls.forEach((u) => { if (!list.includes(u)) list.push(u); });
+  if (!list.length) list.push(location.origin);
+  return list;
+}
+function currentJoinUrl() {
+  const c = candidateUrls();
+  return joinUrl || c[0];
+}
+function qrHtml(text, px) {
+  try {
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    return `<div style="width:${px}px;max-width:100%;margin:0 auto;background:#fff;padding:8px;border-radius:14px;border:1px solid var(--line)">${q.createSvgTag({ cellSize: 6, margin: 0, scalable: true })}</div>`;
+  } catch (e) { return '<p class="muted">QR 생성 실패</p>'; }
+}
 
 function toast(msg) {
   const t = $('#toast');
@@ -65,6 +90,7 @@ function render() {
       <div class="stepper">${PHASES.map((p) => `<button data-phase="${p}" class="${p === v.phase ? 'on' : ''}">${D.PHASE_LABEL[p]}</button>`).join('')}</div>
       <span class="sp"></span>
       <span data-timer class="timer hidden"></span>
+      <button class="btn ghost small" id="qrBtn">📱 QR</button>
       <button class="btn ghost small" data-t="-60">−1분</button>
       <button class="btn ghost small" data-t="60">+1분</button>
       <button class="btn ghost small" data-t="clear">타이머 끄기</button>
@@ -72,6 +98,7 @@ function render() {
       <button id="next" class="btn" ${v.phase === 'debrief' ? 'disabled' : ''}>${nextLabel()} ▶</button>
     </div>
     ${stageHtml()}
+    ${showQr ? `<div id="qrOverlay" style="position:fixed;inset:0;z-index:50;background:rgba(31,45,74,.92);display:grid;place-items:center;padding:20px;cursor:pointer"><div class="card center" style="max-width:520px;width:100%"><h2>📱 지금 입장하려면</h2>${qrHtml(currentJoinUrl(), 420)}<div class="urlbox" style="font-size:1.3rem;margin-top:10px">${D.esc(currentJoinUrl())}</div><p class="muted">화면을 누르면 닫혀요</p></div></div>` : ''}
     <p class="center muted" style="margin-top:30px">
       <button id="resetKeep" class="btn ghost small">참가자 유지하고 다시 시작</button>
       <button id="resetAll" class="btn ghost small">전부 초기화</button></p>
@@ -139,9 +166,16 @@ function stageHtml() {
 
 function lobbyStage() {
   const v = view;
-  const urls = (info && info.urls.length ? info.urls : [location.origin]).map((u) => `<div class="urlbox">${D.esc(u)}</div>`).join('');
+  const cands = candidateUrls();
+  const cur = currentJoinUrl();
+  const picks = cands.length > 1 ? `<p>${cands.map((u) => `<button class="btn small ${u === cur ? '' : 'ghost'}" data-url="${D.esc(u)}">${D.esc(u.replace('http://', ''))}</button>`).join(' ')}</p>` : '';
   return `<div class="stage"><div>
-    <div class="card center"><h2>📱 스마트폰으로 접속하세요</h2><p class="muted">같은 와이파이에 연결한 뒤 주소창에 입력!</p>${urls}
+    <div class="card center"><h2>📱 스마트폰 카메라로 QR을 찍으세요</h2>
+      ${qrHtml(cur, 360)}
+      <div class="urlbox" style="font-size:1.4rem;margin-top:10px">${D.esc(cur)}</div>
+      <p class="muted">같은 와이파이에 연결되어 있어야 합니다. QR이 안 되면 위 주소를 직접 입력하세요.</p>
+      ${picks}
+      <p><button class="btn ghost small" id="editUrl">접속 주소 직접 입력</button></p>
       <p class="muted" style="margin-top:8px">현재 접속 <b style="font-size:1.4rem;color:var(--sun-d)">${v.counts.joined}</b>명</p></div>
     <div class="card center"><h2>${S.openingTitle}</h2><p class="story">우리 팀의 생존율을 높여라!<br>함께 이야기하고, 함께 결정하는 팀 게임</p></div>
     <div class="card"><h3>팀 수 설정</h3>
@@ -222,6 +256,13 @@ function bind() {
   });
   $('#next').onclick = () => (v.phase === 'reveal' && v.revealStep < 5 ? act('/api/host/reveal', { delta: 1 }) : act('/api/host/phase', { delta: 1 }));
   $('#prev').onclick = () => (v.phase === 'reveal' && v.revealStep > 0 ? act('/api/host/reveal', { delta: -1 }) : act('/api/host/phase', { delta: -1 }));
+  $('#qrBtn').onclick = () => { showQr = true; lastSig = ''; render(); };
+  const ov = $('#qrOverlay');
+  if (ov) ov.onclick = () => { showQr = false; lastSig = ''; render(); };
+  const setUrl = (u) => { joinUrl = u; try { localStorage.setItem('desert_joinurl', u); } catch (_) { /* ignore */ } lastSig = ''; render(); };
+  document.querySelectorAll('[data-url]').forEach((b) => { b.onclick = () => setUrl(b.dataset.url); });
+  const eu = $('#editUrl');
+  if (eu) eu.onclick = () => { const u = prompt('참가자가 접속할 주소 (예: http://192.168.0.10:3000)', currentJoinUrl()); if (u && /^https?:\/\//.test(u.trim())) setUrl(u.trim().replace(/\/$/, '')); };
   document.querySelectorAll('[data-teams]').forEach((b) => { b.onclick = () => act('/api/host/config', { teamCount: v.teamCount + Number(b.dataset.teams) }); });
   document.querySelectorAll('[data-min]').forEach((b) => { b.onclick = () => act('/api/host/minority', { team: Number(b.dataset.min), ok: b.dataset.ok === '1' }); });
   $('#resetKeep').onclick = () => { if (confirm('참가자는 그대로 두고 점수와 순위를 지우고 처음부터 다시 시작할까요?')) act('/api/host/reset', { keepPlayers: true }); };
