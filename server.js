@@ -9,9 +9,9 @@ const G = require('./lib/game');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ON_RAILWAY = !!(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID);
-// 공개 배포(Railway)에서는 기본 PIN을 쓰지 않는다. 설정이 없으면 무작위 PIN을 만들어 로그에 출력한다.
-const HOST_PIN = String(process.env.HOST_PIN || (ON_RAILWAY ? String(crypto.randomInt(100000, 999999)) : '1130'));
-const PIN_GENERATED = ON_RAILWAY && !process.env.HOST_PIN;
+// HOST_PIN 환경변수가 있으면 그 값을, 없으면 기본 PIN(1021)을 쓴다.
+const HOST_PIN = String(process.env.HOST_PIN || '').trim() || '1021';
+const PIN_GENERATED = false;
 const MAX_PLAYERS = 300;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'state.json');
 const PUBLIC = path.join(__dirname, 'public');
@@ -435,7 +435,7 @@ if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`\n🏜️  사막에서 살아남기 서버 시작  (포트 ${PORT})`);
     console.log(`   진행자 화면 : http://localhost:${PORT}/host`);
-    console.log(PIN_GENERATED ? `   진행자 PIN  : ${HOST_PIN}  (HOST_PIN 환경변수를 설정하지 않아 임의로 생성됨)` : ON_RAILWAY ? '   진행자 PIN  : HOST_PIN 환경변수 값' : `   진행자 PIN  : ${HOST_PIN}`);
+    console.log(`   진행자 PIN  : ${process.env.HOST_PIN ? 'HOST_PIN 환경변수 값' : '기본값 ' + HOST_PIN}`);
     console.log(`   참가자 접속 : http://localhost:${PORT}/`);
     for (const list of Object.values(os.networkInterfaces())) {
       for (const n of list || []) if (n.family === 'IPv4' && !n.internal) console.log(`   같은 와이파이 : http://${n.address}:${PORT}/`);

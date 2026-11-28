@@ -6,7 +6,7 @@
 ## 실행
 
 ```bash
-npm start            # 진행자 PIN 기본값 1130
+npm start            # 진행자 PIN 기본값 1021
 HOST_PIN=2468 npm start   # PIN 변경
 ```
 
@@ -19,7 +19,7 @@ HOST_PIN=2468 npm start   # PIN 변경
 ## Railway 배포
 
 1. Railway에서 **New Project → Deploy from GitHub repo**로 이 저장소(브랜치 `claude/fervent-tesla-80tqrq` 또는 병합한 브랜치)를 선택합니다. `railway.json`과 `package.json`을 읽어 자동으로 빌드·실행합니다(`node server.js`, 헬스체크 `/healthz`).
-2. **Variables**에 `HOST_PIN`을 설정합니다(예: 숫자 6자리). 설정하지 않으면 서버가 임의 PIN을 만들어 **Deploy Logs**에 출력합니다.
+2. 진행자 PIN은 기본값이 `1021`입니다. 바꾸려면 **Variables**에 `HOST_PIN`을 설정하세요(설정하면 그 값이 우선합니다).
 3. **Settings → Networking → Generate Domain**으로 공개 주소를 만듭니다. 그 주소 뒤에 `/host`를 붙여 진행자 화면을 열면, 입장 단계 QR이 자동으로 그 주소(https)를 가리킵니다. 같은 와이파이는 필요 없고 스마트폰 데이터로도 접속됩니다.
 4. (선택) 서버가 재배포·재시작돼도 게임 상태를 유지하려면 **Volume**을 `/data`에 연결하고 `DATA_FILE=/data/state.json`을 설정하세요. 없어도 게임 중 상태는 메모리에 있지만, 재시작하면 초기화됩니다.
 
