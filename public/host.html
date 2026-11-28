@@ -151,14 +151,12 @@ function stageHtml() {
       <div class="card center"><h2>MISSION !!</h2><div class="story" style="text-align:left">${S.steps.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div><p class="muted">${D.esc(S.timeInfo)}</p></div>
     </div><div>${monitor()}</div></div>`;
     case 'solo': return `<div class="stage"><div>
-      <div class="card night story"><h2>${S.act1Title}</h2>${dialog(S.act1)}<p>${D.esc(S.act1After)}</p><p><b>→ ${D.esc(S.act1Ask)}</b></p></div>
       <div class="card center"><h2>1단계 · 개인 연구 (5분)</h2><span data-timer class="timer big hidden"></span>
         <p class="story">${D.esc(S.task)}</p>
         <div class="story" style="text-align:left">${S.soloRules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div>
         <p class="muted">개인 제출 ${v.counts.soloSubmitted} / ${v.counts.joined}명</p></div>
     </div><div>${monitor()}</div></div>`;
     case 'team': return `<div class="stage"><div>
-      <div class="card night story"><h2>${S.act2Title}</h2>${dialog(S.act2)}<p>${D.esc(S.act2After)}</p></div>
       <div class="card center"><h2>2단계 · 팀 연구 (20분)</h2><span data-timer class="timer big hidden"></span>
         <p class="story" style="margin-top:10px">${S.teamTask}</p>
         <div class="story" style="text-align:left;margin-top:12px">${S.rules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div></div>

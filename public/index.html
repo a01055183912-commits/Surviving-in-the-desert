@@ -174,8 +174,7 @@ function solo() {
   const v = view;
   const done = !!v.me.ranking;
   const ok = soloDraft.length === 15;
-  return `<div class="card night story"><h2>${S.act1Title}</h2>${dialog(S.act1)}<p>${D.esc(S.act1After)}</p></div>
-  <div class="card"><h2>1단계 · 나만의 순위 정하기</h2>
+  return `<div class="card"><h2>1단계 · 나만의 순위 정하기</h2>
     <p>${D.esc(S.task)}</p>
     <p class="muted">${D.esc(S.timeInfo)}</p>
     ${S.soloRules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div>
@@ -189,8 +188,7 @@ function solo() {
 function team() {
   const v = view;
   const roleMini = `<div class="card sun"><b>${v.me.role.icon} 내 미션</b> · ${D.esc(v.me.role.mission)}</div>`;
-  const head = `<div class="card night story"><h2>${S.act2Title}</h2>${dialog(S.act2)}<p>${D.esc(S.act2After)}</p></div>
-    <div class="card"><h2>2단계 · 팀 순위 합의</h2><p>${S.teamTask}</p>${rulesHtml()}
+  const head = `<div class="card"><h2>2단계 · 팀 순위 합의</h2><p>${S.teamTask}</p>${rulesHtml()}
       <hr style="border:0;border-top:1px dashed var(--line);margin:10px 0">${S.teamFlow.map((l) => `<p>💡 ${l}</p>`).join('')}</div>${roleMini}`;
   return head + (v.me.isLeader ? leaderTools() : memberView());
 }
