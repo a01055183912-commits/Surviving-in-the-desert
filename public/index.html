@@ -116,7 +116,8 @@ function joinHtml() {
     <label>우리 팀</label>
     <div class="teamgrid">${Array.from({ length: v.teamCount }, (_, i) => `<button class="teambtn ${joinTeam === i + 1 ? 'on' : ''}" data-team="${i + 1}">${i + 1}조 · ${D.esc(v.teamNames[i % v.teamNames.length])}</button>`).join('')}</div>
     <p style="margin-top:16px"><button id="joinBtn" class="btn block">사막으로 출발! 🛫</button></p>
-  </div>`;
+  </div>
+  <p class="center muted" style="margin-top:28px;font-size:.85rem"><a href="/host" style="color:inherit">🎤 강사용 화면 (PIN 필요)</a></p>`;
 }
 function bindJoin() {
   document.querySelectorAll('[data-team]').forEach((b) => {
@@ -147,7 +148,8 @@ function lobby() {
   return `<div class="hero"><div class="big">✅</div><h1>입장 완료!</h1>
     <p>잠시 후 강사님이 시작하면 화면이 바뀝니다.</p></div>
     <div class="card"><h3>${D.esc(v.me.teamName)}팀 · 지금 ${v.team.members.length}명</h3>${membersHtml(v)}</div>
-    <p class="center muted">전체 접속 ${v.counts.joined}명</p>`;
+    <p class="center muted">전체 접속 ${v.counts.joined}명</p>
+    <p class="center muted" style="margin-top:28px;font-size:.85rem"><a href="/host" style="color:inherit">🎤 강사용 화면 (PIN 필요)</a></p>`;
 }
 
 function story() {
