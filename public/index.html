@@ -29,8 +29,7 @@ let lastSig = '';
 let soloDraft = [];
 let teamDraft = [];
 let wasLeader = false;
-let noteDraft = '';
-let noteTarget = '';
+let shareDraft = {};
 let roleFlipped = false;
 let joinTeam = 0;
 let busy = false;
@@ -154,9 +153,11 @@ function lobby() {
 
 function story() {
   const v = view;
-  return `<div class="card night story"><h2>✈️ ${S.openingTitle}</h2>${storyBlock(S.opening)}</div>
-  <div class="card"><h3>${S.factsTitle}</h3><div class="facts">${S.facts.map((f) => `<div class="fact"><b>${f.n}.</b> ${f.t}<br><span class="muted">${f.s}</span></div>`).join('')}</div></div>
-  <div class="card"><h3>기체에 남은 물건 15가지</h3><div class="pool">${v.items.map((i) => `<span class="chip"><span class="e">${i.emoji}</span>${D.esc(i.name)}</span>`).join('')}</div></div>
+  return `<div class="card night story"><h2>✈️ ${S.openingTitle}</h2><p style="opacity:.8">${D.esc(S.missionLine)}</p>${S.opening.map((l) => `<p>${D.esc(l)}</p>`).join('')}</div>
+  <div class="card"><h3>📍 ${S.situationTitle}</h3>${S.situation.map((l) => `<p>${l}</p>`).join('')}</div>
+  <div class="card"><h3>🌡️ ${S.weatherTitle}</h3>${S.weather.map((l) => `<p>${l}</p>`).join('')}</div>
+  <div class="card warn"><b>🔥 ${D.esc(S.fire)}</b></div>
+  <div class="card"><h3>기체에 남은 물건 15가지</h3>${D.itemGridHtml(v.items)}</div>
   <p class="center muted">곧 1단계가 시작됩니다…</p>`;
 }
 
@@ -174,8 +175,10 @@ function solo() {
   const done = !!v.me.ranking;
   const ok = soloDraft.length === 15;
   return `<div class="card night story"><h2>${S.act1Title}</h2>${dialog(S.act1)}<p>${D.esc(S.act1After)}</p></div>
-  <div class="card"><h2>1단계 · 조용히 나만의 답 정하기</h2>
-    <p>아직 옆 사람과 이야기하지 마세요. 살아남는 데 가장 중요한 순서대로 1위~15위를 정합니다. 가장 중요한 건 <b>왜 이걸 1위로 했지?</b> 라는 나만의 이유를 하나씩 생각해 두는 것입니다.</p></div>
+  <div class="card"><h2>1단계 · 나만의 순위 정하기</h2>
+    <p>${D.esc(S.task)}</p>
+    <p class="muted">${D.esc(S.timeInfo)}</p>
+    ${S.soloRules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div>
   ${roleCard()}
   <div class="card"><div id="editor"></div></div>
   <div style="position:sticky;bottom:12px">
@@ -185,16 +188,42 @@ function solo() {
 
 function team() {
   const v = view;
-  const t = v.team;
   const roleMini = `<div class="card sun"><b>${v.me.role.icon} 내 미션</b> · ${D.esc(v.me.role.mission)}</div>`;
   const head = `<div class="card night story"><h2>${S.act2Title}</h2>${dialog(S.act2)}<p>${D.esc(S.act2After)}</p></div>
-    <div class="card"><h2>2단계 · 투표 금지! 가위바위보 금지!</h2>${rulesHtml()}</div>${roleMini}`;
-  if (v.me.isLeader) return head + leaderTools();
+    <div class="card"><h2>2단계 · 팀 순위 합의</h2><p>${S.teamTask}</p>${rulesHtml()}
+      <hr style="border:0;border-top:1px dashed var(--line);margin:10px 0">${S.teamFlow.map((l) => `<p>💡 ${l}</p>`).join('')}</div>${roleMini}`;
+  return head + (v.me.isLeader ? leaderTools() : memberView());
+}
+
+// 내 개인 순위와 팀 순위를 비교하는 표시 (✔ 같음 / ≈ 비슷 / 내 N위)
+function compareMarkers() {
+  const mine = view.me.ranking;
+  if (!mine) return null;
+  const pos = Object.fromEntries(mine.map((id, i) => [id, i + 1]));
+  return (id, i) => {
+    const d = Math.abs(pos[id] - (i + 1));
+    if (d === 0) return '<span class="mk same">✔ 내 순위와 같음</span>';
+    if (d === 1) return `<span class="mk near">≈ 내 ${pos[id]}위</span>`;
+    return `<span class="mk diff">내 ${pos[id]}위</span>`;
+  };
+}
+
+function memberView() {
+  const v = view;
+  const t = v.team;
   const leaderName = (t.members.find((m) => m.isLeader) || {}).name || '팀장';
-  return `${head}
+  const my = t.reflect && t.reflect[v.me.id];
+  return `
   <div class="card"><h3>팀 합의 순위 <span class="tag ${t.locked ? 'ok' : ''}">${t.locked ? '확정됨' : '논의 중'}</span></h3>
-    <p class="muted">👑 ${D.esc(leaderName)}님 폰에서 입력합니다. 입으로 의견을 말해 주세요!</p>
-    ${D.rankListHtml(t.ranking, v.items)}</div>
+    <p class="muted">👑 ${D.esc(leaderName)}님 폰에서 입력합니다. 내 의견이 반영되지 않았다면 말로 설득하세요!</p>
+    ${v.me.ranking ? '' : '<p class="tag bad">개인 순위를 제출하지 않아 비교 표시가 없어요</p>'}
+    ${D.rankListHtml(t.ranking, v.items, { markers: compareMarkers() })}</div>
+  <div class="card ${my != null && my >= 30 ? 'good' : 'warn'}"><h3>🙋 내 의견 반영도</h3>
+    ${my == null ? '<p class="muted">팀 순위가 15개 모두 입력되면 내 순위가 얼마나 반영됐는지 %로 알려 드려요.</p>'
+      : `<div class="center"><span class="bignum">${my}%</span></div>
+         <div class="bar"><i style="width:${Math.max(3, my)}%;background:${my >= 30 ? 'var(--ok)' : 'var(--bad)'}"></i></div>
+         <p class="muted" style="font-size:.85rem">${my >= 30 ? '내 의견이 팀 순위에 잘 담겼어요.' : '내 순위와 많이 달라요. 이유를 말해 보세요!'}</p>`}
+  </div>
   <p class="center"><button id="claim" class="btn ghost small">내가 팀장 맡기</button></p>`;
 }
 
@@ -202,22 +231,18 @@ function leaderTools() {
   const v = view;
   const t = v.team;
   const locked = t.locked;
-  const others = t.members;
-  if (!noteTarget && t.minority.pid) { noteTarget = t.minority.pid; noteDraft = t.minority.note; }
+  const rows = t.reflect
+    ? t.members.filter((m) => t.reflect[m.id] != null).map((m) => ({ name: m.name, pct: t.reflect[m.id], me: m.id === v.me.id }))
+    : null;
   return `
-  <div class="card good"><b>👑 당신은 팀장입니다.</b> 팀이 이야기로 합의한 순위를 입력해 주세요. 다른 팀원은 이 화면을 실시간으로 봅니다.</div>
+  <div class="card good"><b>👑 당신은 팀장입니다.</b> 팀이 이야기로 합의한 순위를 입력해 주세요. 팀원들의 의견을 골고루 반영하면 점수가 올라갑니다.</div>
   <div class="card"><h3>팀 합의 순위 ${locked ? '<span class="tag ok">확정됨</span>' : ''}</h3>
-    ${locked ? D.rankListHtml(t.ranking, v.items) : '<div id="editor"></div>'}
+    ${locked ? D.rankListHtml(t.ranking, v.items, { markers: compareMarkers() }) : '<div id="editor"></div>'}
     ${!locked && v.me.ranking ? '<p class="center" style="margin-top:10px"><button id="loadMine" class="btn ghost small">내 개인 순위로 시작하기</button></p>' : ''}
   </div>
-  <div class="card"><h3>🗣️ 전원 발언 체크 <span class="muted" style="font-weight:400">(한 번 이상 의견을 낸 팀원)</span></h3>
-    <div class="members">${others.map((m) => `<div class="member"><span class="nm">${D.esc(m.name)}${m.id === v.me.id ? ' (나)' : ''}</span><label><input type="checkbox" data-speak="${m.id}" ${m.spoke ? 'checked' : ''} ${locked ? 'disabled' : ''}> 발언함</label></div>`).join('')}</div>
-    <p class="muted" style="font-size:.85rem">모두 체크하면 15점. 한 명 빠질 때마다 -3점.</p></div>
-  <div class="card"><h3>💡 소수 의견 채택 <span class="muted" style="font-weight:400">(막내·조용한 팀원의 의견이 순위에 반영됐다면)</span></h3>
-    <select id="minTarget" ${locked ? 'disabled' : ''}><option value="">해당 없음</option>${others.map((m) => `<option value="${m.id}" ${noteTarget === m.id ? 'selected' : ''}>${D.esc(m.name)}</option>`).join('')}</select>
-    <label for="minNote">이 의견 덕분에 바뀐 순위는? (예: 신입 덕분에 낙하산을 5위로)</label>
-    <textarea id="minNote" rows="2" maxlength="80" ${locked ? 'disabled' : ''}>${D.esc(noteDraft)}</textarea>
-    <p class="muted" style="font-size:.85rem">진행자가 확인하면 15점!</p></div>
+  <div class="card"><h3>🙋 팀원별 의견 반영도</h3>
+    ${rows ? D.reflectBarsHtml(rows, { leaderHint: true }) : '<p class="muted">순위를 15개 모두 입력하면 팀원 한 명 한 명의 의견이 얼마나 반영됐는지 보여 드려요. 빨간 막대(30% 미만)는 의견이 덜 담긴 팀원입니다.</p>'}
+    <p class="muted" style="font-size:.82rem">반영도 = 팀원의 개인 순위와 팀 순위가 얼마나 같은지. 30% 이상이면 "의견이 담김"으로 점수에 반영됩니다.</p></div>
   <div style="position:sticky;bottom:12px">
     ${locked
       ? '<button id="unlock" class="btn block ghost">✏️ 수정하기</button>'
@@ -230,8 +255,7 @@ function reveal() {
   const step = v.revealStep;
   let h = '';
   if (step === 0) {
-    h += `<div class="card sun story"><h2>🧭 ${S.hint.title}</h2>${S.hint.lines.map((l) => `<p>${l}</p>`).join('')}
-      ${S.hint.strategies.map((l) => `<div class="quote">${D.esc(l)}</div>`).join('')}</div>
+    h += `<div class="card sun story"><h2>🧭 ${S.hint.title}</h2>${S.hint.lines.map((l) => `<p>${l}</p>`).join('')}</div>
       <p class="center muted">정답 순위를 하나씩 공개합니다…</p>`;
     return h;
   }
@@ -242,7 +266,7 @@ function reveal() {
     const it = v.items.find((i) => i.id === a.id);
     const mi = mine.indexOf(a.id) + 1;
     const ti = teamR.indexOf(a.id) + 1;
-    return `<div class="answer ${a.rank >= 14 ? 'danger' : ''}"><span class="no">${a.rank}</span><span class="e">${it.emoji}</span><span class="tx"><b>${D.esc(it.name)}</b><span>${D.esc(a.reason)}</span></span>
+    return `<div class="answer ${a.rank >= 14 ? 'danger' : ''}"><span class="no">${a.rank}</span><span class="e">${it.emoji}</span><span class="tx"><b>${D.lt(it)}${D.esc(it.name)}</b><span>${D.esc(a.reason)}</span></span>
       <span class="diff">나 <b>${mi ? mi + '위' : '-'}</b>팀 <b>${ti ? ti + '위' : '-'}</b></span></div>`;
   }).join('');
   if (step >= 4 && v.results) h += myResultHtml();
@@ -256,7 +280,9 @@ function myResultHtml() {
   const t = r.myTeam;
   const me = r.me;
   if (!t) return '';
-  return `<div class="card sun"><h2>📊 점수 확인</h2>
+  const reflectRows = t.reflect.map((x) => ({ name: x.name, pct: x.pct, me: x.id === v.me.id }));
+  const myMoves = t.moves.filter((m) => m.names.includes(v.me.name));
+  return `<div class="card sun"><h2>📊 내 결과</h2>
     <div class="scorebox">
       <div><div class="v">${me ? me.best5 + '/5' : '-'}</div><div class="l">내 베스트5 적중 (혼자)</div></div>
       <div><div class="v">${t.best5}/5</div><div class="l">우리 팀 베스트5 적중</div></div>
@@ -265,14 +291,13 @@ function myResultHtml() {
     </div>
     <p class="muted" style="margin-top:8px">${t.indivAvg != null ? `팀원 개인 평균 오차 ${t.indivAvg} → 팀 합의 오차 ${t.teamErr}. ${t.beatBest ? '🎉 팀이 팀 내 최고 개인보다도 좋았어요!' : t.improve > 0 ? '함께 정한 답이 평균보다 좋았어요.' : '이번엔 혼자가 더 나았어요. 토론에서 놓친 건 없었을까요?'}` : '개인 순위를 낸 팀원이 없어요.'}</p>
   </div>
+  <div class="card"><h3>🙋 내 의견은 얼마나 반영됐을까?</h3>
+    ${me && me.reflect != null ? `<div class="center"><span class="bignum">${me.reflect}%</span></div>` : ''}
+    ${myMoves.length ? `<div class="card good" style="margin:8px 0"><b>💡 결정적 한 수!</b> 내 의견 덕분에 팀이 맞힌 물건: ${myMoves.map((m) => { const it = v.items.find((i) => i.id === m.item); return `${it.emoji} ${D.esc(it.name)}`; }).join(', ')}</div>` : ''}
+    <p class="muted" style="font-size:.85rem">팀원별 반영도</p>${D.reflectBarsHtml(reflectRows)}</div>
   <div class="card"><h3>우리 팀 점수 <span class="tag sun">${t.place}위</span></h3>
     <div class="center"><span class="bignum">${t.total}</span><span class="muted"> / 100</span></div>
-    <div class="scorebox">
-      <div><div class="v">${t.A}</div><div class="l">A. 팀 정확도 /40</div></div>
-      <div><div class="v">${t.B}</div><div class="l">B. 시너지 /30</div></div>
-      <div><div class="v">${t.C1}</div><div class="l">C. 전원 발언 /15 (${t.spokeCount}/${t.memberCount}명)</div></div>
-      <div><div class="v">${t.C2}</div><div class="l">C. 소수 의견 채택 /15</div></div>
-    </div></div>`;
+    ${D.breakdownHtml(t, v.items)}</div>`;
 }
 
 function boardCards() {
@@ -281,15 +306,29 @@ function boardCards() {
     <div class="card"><h2>🧠 집단 지성의 비밀</h2><p>${D.esc(S.secret)}</p>${D.wisdomHtml(v.results.teams)}</div>`;
 }
 
+function behaviorCards() {
+  return `<div class="card"><h2>사막에서도, 일터에서도 똑같아요</h2>
+    <div class="card good" style="margin:8px 0"><b>😊 ${S.helpfulTitle}</b><ul>${S.helpful.map((x) => `<li><b>${D.esc(x.k)}</b> — ${D.esc(x.t)}</li>`).join('')}</ul>
+      <div class="muted" style="font-size:.9rem">${S.helpfulTips.map((x) => `· ${D.esc(x)}`).join('<br>')}</div></div>
+    <div class="card" style="margin:8px 0;background:#eee9de"><b>😶 ${S.harmfulTitle}</b><ul>${S.harmful.map((x) => `<li><b>${D.esc(x.k)}</b> — ${D.esc(x.t)}</li>`).join('')}</ul></div></div>`;
+}
+
+function shareCard() {
+  const saved = view.me.share || {};
+  return `<div class="card"><h2>✍️ ${S.shareTitle}</h2>
+    ${S.shareFields.map((f) => `<label for="sh_${f.key}">${D.esc(f.label)}</label><textarea id="sh_${f.key}" data-share="${f.key}" rows="2" maxlength="100">${D.esc(shareDraft[f.key] != null ? shareDraft[f.key] : (saved[f.key] || ''))}</textarea>`).join('')}
+    <p style="margin-top:12px"><button id="saveShare" class="btn block night">${view.me.share ? '✅ 저장됨 · 다시 저장하기' : '공유하기'}</button></p></div>`;
+}
+
 function debrief() {
   const v = view;
   return `${v.results ? boardCards() : ''}
   <div class="card night story"><h2>🚁 구조 완료!</h2>${storyBlock(S.ending)}${dialog(S.endingDialog)}<p><b>${D.esc(S.endingMessage)}</b></p></div>
-  <div class="card"><h2>사막에서도, 일터에서도 똑같아요</h2>
-    <div class="card good" style="margin:8px 0"><b>😊 팀을 살리는 행동</b><ul>${S.helpful.map((x) => `<li>${D.esc(x)}</li>`).join('')}</ul></div>
-    <div class="card" style="margin:8px 0;background:#eee9de"><b>😶 팀을 힘들게 하는 행동</b><ul>${S.harmful.map((x) => `<li>${D.esc(x)}</li>`).join('')}</ul></div></div>
+  ${behaviorCards()}
   <div class="card"><h2>💬 우리 팀과 이야기해 봐요</h2><ol>${S.debrief.map((q) => `<li style="margin:6px 0">${D.esc(q)}</li>`).join('')}</ol></div>
-  <div class="card sun center"><h3>오늘 발견한 것</h3>${S.takeaways.map((x) => `<p>✔ ${D.esc(x)}</p>`).join('')}<p style="font-weight:800;font-size:1.1rem;margin-top:12px">${D.esc(S.closing)}</p></div>`;
+  ${shareCard()}
+  <div class="card sun center"><p style="font-weight:800;font-size:1.05rem">"${D.esc(S.quote)}"</p><p class="muted">- ${D.esc(S.quoteBy)} -</p>
+    <p style="font-weight:800;font-size:1.1rem;margin-top:12px">${D.esc(S.closing)}</p></div>`;
 }
 
 // ------------------------------------------------------------ 이벤트 연결
@@ -326,16 +365,6 @@ function bindScreen() {
     if (claim) claim.onclick = async () => { if (confirm('내가 팀장을 맡을까요?')) { await post('/api/team/claim', {}); poll(); } };
     const load = $('#loadMine');
     if (load) load.onclick = async () => { teamDraft = v.me.ranking.slice(); await post('/api/team/rank', { ranking: teamDraft }); lastSig = ''; poll(); };
-    document.querySelectorAll('[data-speak]').forEach((c) => {
-      c.onchange = async () => { await post('/api/team/speak', { target: c.dataset.speak, value: c.checked }); poll(); };
-    });
-    const sel = $('#minTarget'); const note = $('#minNote');
-    if (sel && note) {
-      const sendMin = async () => { noteTarget = sel.value; noteDraft = note.value; await post('/api/team/minority', { target: sel.value, note: note.value }); };
-      sel.onchange = sendMin;
-      note.oninput = () => { noteDraft = note.value; };
-      note.onblur = sendMin;
-    }
     const lock = $('#lock');
     if (lock) lock.onclick = async () => {
       clearTimeout(teamTimer);
@@ -343,6 +372,13 @@ function bindScreen() {
     };
     const unlock = $('#unlock');
     if (unlock) unlock.onclick = async () => { await post('/api/team/lock', { locked: false }); poll(); };
+  }
+  if (v.phase === 'debrief') {
+    document.querySelectorAll('[data-share]').forEach((t) => { t.oninput = () => { shareDraft[t.dataset.share] = t.value; }; });
+    const save = $('#saveShare');
+    if (save) save.onclick = async () => {
+      try { await post('/api/share', { idea: shareDraft.idea ?? (v.me.share || {}).idea, apply: shareDraft.apply ?? (v.me.share || {}).apply, expect: shareDraft.expect ?? (v.me.share || {}).expect }); toast('공유했어요 🙌'); poll(); } catch (_) { /* toast 처리됨 */ }
+    };
   }
 }
 

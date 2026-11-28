@@ -224,3 +224,17 @@ label { font-weight: 700; display: block; margin: 12px 0 6px; }
 .legend { display: flex; gap: 14px; font-size: .85rem; margin-bottom: 6px; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 .pinbox { max-width: 360px; margin: 14vh auto; }
+
+/* ---------- 물품 기호·설명·비교 표시 ---------- */
+.lt {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px;
+  background: var(--night); color: #ffe7a8; font-size: .78rem; font-weight: 800; vertical-align: 1px; flex: none;
+}
+.ds { display: block; font-weight: 400; color: var(--muted); font-size: .78rem; line-height: 1.25; margin-top: 1px; }
+.chip .tx, .rankrow .nm .tx { display: block; text-align: left; line-height: 1.25; }
+.rankrow .nm .tx { min-width: 0; }
+.mk { font-size: .72rem; font-weight: 800; padding: 2px 7px; border-radius: 99px; white-space: nowrap; flex: none; }
+.mk.same { background: #dcf1e3; color: #1f6b43; }
+.mk.near { background: #fff0c9; color: #8a6200; }
+.mk.diff { background: #f8dcd7; color: #a1281b; }
+.answer .tx b { display: flex; align-items: center; }

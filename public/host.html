@@ -143,19 +143,24 @@ function stageHtml() {
   switch (v.phase) {
     case 'lobby': return lobbyStage();
     case 'story': return `<div class="stage"><div>
-      <div class="card night story"><h2>✈️ ${S.openingTitle}</h2>${S.opening.map((l) => `<p>${D.esc(l)}</p>`).join('')}</div>
-      <div class="card"><h2>${S.factsTitle}</h2><div class="facts">${S.facts.map((f) => `<div class="fact story"><b>${f.n}.</b> ${f.t}<br><span class="muted">${f.s}</span></div>`).join('')}</div></div>
-      <div class="card"><h2>기체에 남은 물건 15가지</h2><div class="pool">${v.items.map((i) => `<span class="chip" style="font-size:1.15rem"><span class="e">${i.emoji}</span>${D.esc(i.name)}</span>`).join('')}</div><p class="muted">${D.esc(S.act3)}</p></div>
+      <div class="card night story"><h2>✈️ ${S.openingTitle}</h2><p style="opacity:.8">${D.esc(S.missionLine)}</p>${S.opening.map((l) => `<p>${D.esc(l)}</p>`).join('')}</div>
+      <div class="card story"><h2>📍 ${S.situationTitle}</h2>${S.situation.map((l) => `<p>${l}</p>`).join('')}</div>
+      <div class="card story"><h2>🌡️ ${S.weatherTitle}</h2>${S.weather.map((l) => `<p>${l}</p>`).join('')}</div>
+      <div class="card warn story"><b>🔥 ${D.esc(S.fire)}</b></div>
+      <div class="card"><h2>기체에 남은 물건 15가지</h2>${D.itemGridHtml(v.items, true)}</div>
+      <div class="card center"><h2>MISSION !!</h2><div class="story" style="text-align:left">${S.steps.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div><p class="muted">${D.esc(S.timeInfo)}</p></div>
     </div><div>${monitor()}</div></div>`;
     case 'solo': return `<div class="stage"><div>
       <div class="card night story"><h2>${S.act1Title}</h2>${dialog(S.act1)}<p>${D.esc(S.act1After)}</p><p><b>→ ${D.esc(S.act1Ask)}</b></p></div>
-      <div class="card center"><h2>1단계 · 조용히 나만의 답 정하기</h2><span data-timer class="timer big hidden"></span>
-        <p class="story">아직 옆 사람과 이야기하지 마세요. <b>왜 이걸 1위로 했지?</b> 나만의 이유를 생각해 두세요.</p>
+      <div class="card center"><h2>1단계 · 개인 연구 (5분)</h2><span data-timer class="timer big hidden"></span>
+        <p class="story">${D.esc(S.task)}</p>
+        <div class="story" style="text-align:left">${S.soloRules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div>
         <p class="muted">개인 제출 ${v.counts.soloSubmitted} / ${v.counts.joined}명</p></div>
     </div><div>${monitor()}</div></div>`;
     case 'team': return `<div class="stage"><div>
       <div class="card night story"><h2>${S.act2Title}</h2>${dialog(S.act2)}<p>${D.esc(S.act2After)}</p></div>
-      <div class="card center"><h2>2단계 · 투표 금지! 가위바위보 금지!</h2><span data-timer class="timer big hidden"></span>
+      <div class="card center"><h2>2단계 · 팀 연구 (20분)</h2><span data-timer class="timer big hidden"></span>
+        <p class="story" style="margin-top:10px">${S.teamTask}</p>
         <div class="story" style="text-align:left;margin-top:12px">${S.rules.map((r) => `<div class="rule"><span class="ic">${r.ic}</span><span>${r.t}</span></div>`).join('')}</div></div>
     </div><div>${monitor(true)}</div></div>`;
     case 'reveal': return revealStage();
@@ -184,22 +189,21 @@ function lobbyStage() {
   </div><div>${monitor()}</div></div>`;
 }
 
-function monitor(showMinority) {
+function monitor(showTeam) {
   const v = view;
   const rows = v.teams.map((t) => {
     const dots = t.members.map((m) => `<span class="dot ${m.submitted ? 'on' : ''} ${m.isLeader ? 'lead' : ''}" title="${D.esc(m.name)}${m.isLeader ? ' (팀장)' : ''}"></span>`).join('');
     const names = t.members.map((m) => `${D.esc(m.name)}${m.isLeader ? '👑' : ''}`).join(', ');
-    const spoke = t.members.filter((m) => m.spoke).length;
     let extra = '';
-    if (showMinority || v.phase === 'team') {
-      extra = `<br><span class="muted" style="font-size:.8rem">순위 ${t.placed}/15 ${t.locked ? '🔒' : ''} · 발언 ${spoke}/${t.members.length}</span>`;
-      if (t.minority.pid) {
-        extra += `<br><span style="font-size:.82rem">💡 <b>${D.esc(t.minority.name || '')}</b>: ${D.esc(t.minority.note || '(내용 없음)')} <button class="btn tiny ${t.minority.ok === false ? 'ghost' : ''}" data-min="${t.no}" data-ok="${t.minority.ok === false ? 1 : 0}">${t.minority.ok === false ? '불인정 ✗' : '인정 ✓'}</button></span>`;
+    if (showTeam || v.phase === 'team') {
+      extra = `<br><span class="muted" style="font-size:.8rem">팀 순위 ${t.placed}/15 ${t.locked ? '🔒 확정' : ''}</span>`;
+      if (t.reflect) {
+        extra += '<br>' + t.members.filter((m) => t.reflect[m.id] != null).map((m) => `<span class="tag ${t.reflect[m.id] < 30 ? 'bad' : 'ok'}" style="margin:1px">${D.esc(m.name)} ${t.reflect[m.id]}%</span>`).join('');
       }
     }
     return `<tr><td><b>${D.esc(t.name)}</b><br><span class="muted">${t.no}조</span></td><td>${dots}<br><span class="muted" style="font-size:.8rem">${names || '—'}</span>${extra}</td></tr>`;
   }).join('');
-  return `<div class="card"><h3>팀 현황 <span class="muted" style="font-weight:400;font-size:.8rem">● 초록 = 개인 순위 제출 · 링 = 팀장</span></h3>
+  return `<div class="card"><h3>팀 현황 <span class="muted" style="font-weight:400;font-size:.8rem">● 초록 = 개인 순위 제출 · 링 = 팀장${showTeam ? ' · 태그 = 의견 반영도' : ''}</span></h3>
     <table class="teamtable"><thead><tr><th>팀</th><th>팀원</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -207,7 +211,7 @@ function answersHtml(big) {
   const v = view;
   return v.answers.map((a) => {
     const it = v.items.find((i) => i.id === a.id);
-    return `<div class="answer ${a.rank >= 14 ? 'danger' : ''}" style="${big ? 'padding:12px 14px' : ''}"><span class="no">${a.rank}</span><span class="e">${it.emoji}</span><span class="tx"><b style="font-size:1.15rem">${D.esc(it.name)}</b><span style="font-size:1rem">${D.esc(a.reason)}</span></span></div>`;
+    return `<div class="answer ${a.rank >= 14 ? 'danger' : ''}" style="${big ? 'padding:12px 14px' : ''}"><span class="no">${a.rank}</span><span class="e">${it.emoji}</span><span class="tx"><b style="font-size:1.15rem">${D.lt(it)}${D.esc(it.name)}</b><span style="font-size:1rem">${D.esc(a.reason)}</span></span><span class="diff">생존<br><b>${a.value}점</b></span></div>`;
   }).join('');
 }
 
@@ -215,8 +219,7 @@ function revealStage() {
   const v = view;
   const step = v.revealStep;
   if (step === 0) {
-    return `<div class="card sun story center" style="margin-top:20px"><h2>🧭 ${S.hint.title}</h2>${S.hint.lines.map((l) => `<p>${l}</p>`).join('')}
-      <div class="stage" style="margin-top:14px">${S.hint.strategies.map((l) => `<div class="card"><b>${D.esc(l)}</b></div>`).join('')}</div></div>
+    return `<div class="card sun story center" style="margin-top:20px"><h2>🧭 ${S.hint.title}</h2>${S.hint.lines.map((l) => `<p>${l}</p>`).join('')}</div>
       <p class="center muted">오른쪽 위 버튼으로 정답을 하나씩 공개하세요.</p>`;
   }
   let right = '';
@@ -228,22 +231,29 @@ function revealStage() {
 
 function resultTable() {
   const rows = view.results.teams.map((t) => `<tr><td>${D.medal(t.place)}</td><td class="l"><b>${D.esc(t.name)}</b></td><td>${t.best5}/5</td><td>${t.indivAvg ?? '-'}</td><td>${t.teamErr}</td><td>${t.A}</td><td>${t.B}</td><td>${t.C1}</td><td>${t.C2}</td><td><b>${t.total}</b></td></tr>`).join('');
+  const names = Object.fromEntries(view.items.map((i) => [i.id, i]));
+  const detail = view.results.teams.map((t) => `<div style="margin:8px 0"><b>${D.esc(t.name)}팀</b> · 의견 반영도 ${t.reflect.map((r) => `<span class="tag ${r.pct < 30 ? 'bad' : 'ok'}">${D.esc(r.name)} ${r.pct}%</span>`).join(' ') || '-'}${t.moves.length ? `<br><span style="font-size:.9rem">💡 결정적 한 수: ${t.moves.map((m) => `${names[m.item].emoji}${D.esc(names[m.item].name)}(${D.esc(m.names.join(', '))})`).join(', ')}</span>` : ''}</div>`).join('');
   return `<div class="card"><h2>📊 점수 계산표</h2>
-    <table class="board"><thead><tr><th></th><th class="l">팀</th><th>베스트5</th><th>개인평균<br>오차</th><th>팀<br>오차</th><th>정확도<br>40</th><th>시너지<br>30</th><th>발언<br>15</th><th>소수의견<br>15</th><th>총점</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="muted" style="font-size:.85rem">오차점수 = 물건마다 |내 순위 − 정답 순위|의 합 (0이 만점)</p></div>`;
+    <table class="board"><thead><tr><th></th><th class="l">팀</th><th>베스트5</th><th>개인평균<br>오차</th><th>팀<br>오차</th><th>정확도<br>40</th><th>시너지<br>30</th><th>반영<br>15</th><th>한 수<br>15</th><th>총점</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="muted" style="font-size:.85rem">오차점수 = 물건마다 |내 순위 − 정답 순위|의 합 (0이 만점) · 반영 = 의견 반영도 30% 이상인 팀원 비율 × 15 · 한 수 = 소수 의견 덕분에 맞힌 물건 × 5 (최대 3개)</p></div>
+    <div class="card"><h3>🙋 팀원별 의견 반영도와 결정적 한 수</h3>${detail}</div>`;
 }
 
 function debriefStage() {
   const v = view;
+  const shares = (v.shares || []).map((x) => `<div class="card" style="margin:6px 0;padding:12px"><b>${D.esc(x.name)}</b> <span class="muted">${D.esc(x.team)}팀</span>
+    ${x.idea ? `<div>💡 ${D.esc(x.idea)}</div>` : ''}${x.apply ? `<div>🛠️ ${D.esc(x.apply)}</div>` : ''}${x.expect ? `<div>🌱 ${D.esc(x.expect)}</div>` : ''}</div>`).join('');
   return `<div class="stage"><div>
     <div class="card night story"><h2>🚁 구조 완료!</h2>${S.ending.map((l) => `<p>${D.esc(l)}</p>`).join('')}${dialog(S.endingDialog)}<p><b>${D.esc(S.endingMessage)}</b></p></div>
     <div class="card story"><h2>💬 이야기 나누기</h2><ol>${S.debrief.map((q) => `<li style="margin:8px 0">${D.esc(q)}</li>`).join('')}</ol></div>
+    <div class="card"><h2>✍️ ${S.shareTitle} <span class="muted" style="font-weight:400;font-size:.9rem">${(v.shares || []).length}명 작성</span></h2>
+      <p class="muted">${S.shareFields.map((f) => D.esc(f.label)).join(' · ')}</p>${shares || '<p class="muted">참가자가 폰에서 작성하면 여기에 나타납니다.</p>'}</div>
   </div><div>
-    <div class="stage" style="grid-template-columns:1fr 1fr;gap:8px">
-      <div class="card good"><b>😊 팀을 살리는 행동</b><ul>${S.helpful.map((x) => `<li>${D.esc(x)}</li>`).join('')}</ul></div>
-      <div class="card" style="background:#eee9de"><b>😶 팀을 힘들게 하는 행동</b><ul>${S.harmful.map((x) => `<li>${D.esc(x)}</li>`).join('')}</ul></div></div>
+    <div class="card good"><b>😊 ${S.helpfulTitle}</b><ul>${S.helpful.map((x) => `<li><b>${D.esc(x.k)}</b> — ${D.esc(x.t)}</li>`).join('')}</ul>
+      <div class="muted">${S.helpfulTips.map((x) => `· ${D.esc(x)}`).join('<br>')}</div></div>
+    <div class="card" style="background:#eee9de"><b>😶 ${S.harmfulTitle}</b><ul>${S.harmful.map((x) => `<li><b>${D.esc(x.k)}</b> — ${D.esc(x.t)}</li>`).join('')}</ul></div>
     ${v.results ? `<div class="card"><h2>🏆 최종 순위</h2>${D.leaderboardHtml(v.results.teams, 0)}</div>` : ''}
-    <div class="card sun center story"><h3>오늘 발견한 것</h3>${S.takeaways.map((x) => `<p>✔ ${D.esc(x)}</p>`).join('')}<p style="font-weight:800;font-size:1.3rem;margin-top:12px">${D.esc(S.closing)}</p></div>
+    <div class="card sun center story"><p style="font-weight:800">"${D.esc(S.quote)}"</p><p class="muted">- ${D.esc(S.quoteBy)} -</p><p style="font-weight:800;font-size:1.3rem;margin-top:12px">${D.esc(S.closing)}</p></div>
   </div></div>`;
 }
 
@@ -264,7 +274,6 @@ function bind() {
   const eu = $('#editUrl');
   if (eu) eu.onclick = () => { const u = prompt('참가자가 접속할 주소 (예: http://192.168.0.10:3000)', currentJoinUrl()); if (u && /^https?:\/\//.test(u.trim())) setUrl(u.trim().replace(/\/$/, '')); };
   document.querySelectorAll('[data-teams]').forEach((b) => { b.onclick = () => act('/api/host/config', { teamCount: v.teamCount + Number(b.dataset.teams) }); });
-  document.querySelectorAll('[data-min]').forEach((b) => { b.onclick = () => act('/api/host/minority', { team: Number(b.dataset.min), ok: b.dataset.ok === '1' }); });
   $('#resetKeep').onclick = () => { if (confirm('참가자는 그대로 두고 점수와 순위를 지우고 처음부터 다시 시작할까요?')) act('/api/host/reset', { keepPlayers: true }); };
   $('#resetAll').onclick = () => { if (confirm('참가자 포함 모든 데이터를 지울까요?')) act('/api/host/reset', {}); };
 }

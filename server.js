@@ -44,8 +44,8 @@ const bad = (msg) => new HttpError(400, msg);
 function cleanName(s) {
   return String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
 }
-function cleanNote(s) {
-  return String(s || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 80);
+function cleanText(s) {
+  return String(s || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 100);
 }
 function getPlayer(pid) {
   const p = state.players[String(pid || '')];
@@ -69,7 +69,7 @@ function revealedItems() {
   const lim = state.phase === 'debrief' ? 15
     : state.phase !== 'reveal' ? 0
       : [0, 4, 8, 15, 15, 15][state.revealStep] || 0;
-  return G.ITEMS.filter((i) => i.rank <= lim).map((i) => ({ id: i.id, rank: i.rank, reason: i.reason }));
+  return G.ITEMS.filter((i) => i.rank <= lim).map((i) => ({ id: i.id, rank: i.rank, reason: i.reason, value: i.value }));
 }
 function resultsVisible() {
   return state.phase === 'debrief' || (state.phase === 'reveal' && state.revealStep >= 4);
@@ -84,7 +84,7 @@ function baseView() {
     phaseEndsAt: state.phaseEndsAt,
     teamCount: state.teamCount,
     teamNames: G.TEAM_NAMES,
-    items: G.ITEMS.map(({ id, name, emoji }) => ({ id, name, emoji })),
+    items: G.DISPLAY_ITEMS.map(({ id, letter, name, emoji, desc }) => ({ id, letter, name, emoji, desc })),
     answers: revealedItems(),
     counts: {
       joined: players.length,
@@ -102,7 +102,7 @@ function participantView(pid) {
   const role = G.ROLES[G.roleIndexFor(state, p)];
   v.me = {
     id: p.id, name: p.name, team: p.team, teamName: G.TEAM_NAMES[(p.team - 1) % G.TEAM_NAMES.length],
-    ranking: p.ranking, role,
+    ranking: p.ranking, role, share: p.share || null,
     isLeader: t.leader === p.id,
   };
   v.team = {
@@ -110,11 +110,11 @@ function participantView(pid) {
     leader: t.leader,
     ranking: t.ranking,
     locked: t.locked,
-    spoke: t.spoke,
-    minority: t.minority,
+    // 팀 순위가 완성되면 팀원별 "내 의견 반영도(%)"를 알려 준다
+    reflect: G.liveReflect(state, p.team),
     members: members.map((m) => ({
       id: m.id, name: m.name, isLeader: m.id === t.leader,
-      submitted: G.isValidRanking(m.ranking), spoke: !!t.spoke[m.id],
+      submitted: G.isValidRanking(m.ranking),
     })),
   };
   if (resultsVisible()) {
@@ -133,7 +133,7 @@ function slimTeam(t) {
     no: t.no, name: t.name, place: t.place, memberCount: t.memberCount, submittedCount: t.submittedCount,
     teamErr: t.teamErr, indivAvg: t.indivAvg, indivBest: t.indivBest, improve: t.improve, beatBest: t.beatBest,
     best5: t.best5, A: t.A, B: t.B, C1: t.C1, C2: t.C2, total: t.total, ranking: t.ranking, complete: t.complete,
-    spokeCount: t.spokeCount, minorityName: t.minority.name, minorityNote: t.minority.note, minorityOk: t.minority.ok !== false,
+    reflect: t.reflect, okCount: t.okCount, moves: t.moves,
   };
 }
 
@@ -148,14 +148,17 @@ function hostView() {
       no, name: G.TEAM_NAMES[(no - 1) % G.TEAM_NAMES.length],
       leader: t.leader, locked: t.locked,
       placed: t.ranking.length,
-      minority: { pid: t.minority.pid, note: t.minority.note, ok: t.minority.ok, name: (state.players[t.minority.pid] || {}).name || null },
+      reflect: G.liveReflect(state, no),
       members: members.map((m) => ({
         id: m.id, name: m.name, isLeader: m.id === t.leader,
-        submitted: G.isValidRanking(m.ranking), spoke: !!t.spoke[m.id],
+        submitted: G.isValidRanking(m.ranking),
       })),
     });
   }
   v.teams = teams;
+  v.shares = Object.values(state.players).filter((p) => p.share).map((p) => ({
+    name: p.name, team: G.TEAM_NAMES[(p.team - 1) % G.TEAM_NAMES.length], ...p.share,
+  }));
   if (resultsVisible()) {
     const r = G.computeResults(state);
     v.results = { teams: r.teams.map(slimTeam) };
@@ -185,7 +188,7 @@ const routes = {
       }
     } else {
       const id = crypto.randomBytes(8).toString('hex');
-      p = { id, name, team, joinedAt: Date.now(), ranking: null, submittedAt: null };
+      p = { id, name, team, joinedAt: Date.now(), ranking: null, submittedAt: null, share: null };
       state.players[id] = p;
     }
     ensureLeader(team);
@@ -233,28 +236,10 @@ const routes = {
     return { ok: true };
   },
 
-  'POST /api/team/speak': (_q, b) => {
+  'POST /api/share': (_q, b) => {
     const p = getPlayer(b.pid);
-    const t = leaderOf(p);
-    if (state.phase !== 'team') throw bad('팀 합의 시간이 아니에요.');
-    const target = state.players[b.target];
-    if (!target || target.team !== p.team) throw bad('팀원을 찾을 수 없어요.');
-    if (b.value) t.spoke[target.id] = true; else delete t.spoke[target.id];
-    save();
-    return { ok: true };
-  },
-
-  'POST /api/team/minority': (_q, b) => {
-    const p = getPlayer(b.pid);
-    const t = leaderOf(p);
-    if (state.phase !== 'team') throw bad('팀 합의 시간이 아니에요.');
-    if (!b.target) {
-      t.minority = { pid: null, note: '', ok: true };
-    } else {
-      const target = state.players[b.target];
-      if (!target || target.team !== p.team) throw bad('팀원을 찾을 수 없어요.');
-      t.minority = { pid: target.id, note: cleanNote(b.note), ok: true };
-    }
+    if (state.phase !== 'debrief') throw bad('돌아보기 시간에 작성할 수 있어요.');
+    p.share = { idea: cleanText(b.idea), apply: cleanText(b.apply), expect: cleanText(b.expect) };
     save();
     return { ok: true };
   },
@@ -305,18 +290,10 @@ const routes = {
     return hostView();
   },
 
-  'POST /api/host/minority': (_q, b) => {
-    const t = G.ensureTeam(state, Number(b.team));
-    t.minority.ok = !!b.ok;
-    save();
-    return hostView();
-  },
-
   'POST /api/host/kick': (_q, b) => {
     const p = state.players[b.pid];
     if (p) {
       delete state.players[p.id];
-      for (const t of Object.values(state.teams)) { delete t.spoke[p.id]; if (t.minority.pid === p.id) t.minority = { pid: null, note: '', ok: true }; }
       ensureLeader(p.team);
       save();
     }
@@ -329,7 +306,7 @@ const routes = {
     state = G.newState();
     state.teamCount = old.teamCount;
     if (keepPlayers) {
-      for (const p of Object.values(old.players)) state.players[p.id] = { ...p, ranking: null, submittedAt: null };
+      for (const p of Object.values(old.players)) state.players[p.id] = { ...p, ranking: null, submittedAt: null, share: null };
       for (let no = 1; no <= state.teamCount; no += 1) ensureLeader(no);
     }
     save();
