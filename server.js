@@ -8,7 +8,11 @@ const crypto = require('node:crypto');
 const G = require('./lib/game');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST_PIN = String(process.env.HOST_PIN || '1130');
+const ON_RAILWAY = !!(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID);
+// 공개 배포(Railway)에서는 기본 PIN을 쓰지 않는다. 설정이 없으면 무작위 PIN을 만들어 로그에 출력한다.
+const HOST_PIN = String(process.env.HOST_PIN || (ON_RAILWAY ? String(crypto.randomInt(100000, 999999)) : '1130'));
+const PIN_GENERATED = ON_RAILWAY && !process.env.HOST_PIN;
+const MAX_PLAYERS = 300;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'state.json');
 const PUBLIC = path.join(__dirname, 'public');
 const TIMERS = { solo: 5 * 60, team: 20 * 60 }; // PPT: 혼자 5분, 팀 20분
@@ -166,6 +170,7 @@ const routes = {
   'POST /api/join': (_q, b) => {
     const name = cleanName(b.name);
     if (!name) throw bad('이름을 입력해 주세요.');
+    if (!(b.pid && state.players[b.pid]) && Object.keys(state.players).length >= MAX_PLAYERS) throw bad('참가 인원이 가득 찼어요.');
     const team = Number(b.team);
     if (!Number.isInteger(team) || team < 1 || team > state.teamCount) throw bad('팀을 선택해 주세요.');
     // 같은 기기로 다시 입장하면 기존 정보를 유지
@@ -370,6 +375,22 @@ function send(res, status, body, headers = {}) {
 }
 const sendJson = (res, status, obj) => send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json; charset=utf-8' });
 
+// 진행자 PIN 무차별 대입 방지: IP당 1분에 10번 실패하면 잠시 차단
+const fails = new Map();
+function clientIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+}
+function pinBlocked(req) {
+  const f = fails.get(clientIp(req));
+  return !!f && f.count >= 10 && Date.now() - f.first < 60000;
+}
+function pinFail(req) {
+  const ip = clientIp(req);
+  const f = fails.get(ip);
+  if (!f || Date.now() - f.first >= 60000) fails.set(ip, { count: 1, first: Date.now() });
+  else f.count += 1;
+}
+
 function pinOk(req) {
   const given = Buffer.from(String(req.headers['x-host-pin'] || ''));
   const want = Buffer.from(HOST_PIN);
@@ -390,11 +411,15 @@ function serveStatic(req, res, pathname) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true });
     if (url.pathname.startsWith('/api/')) {
       const key = `${req.method} ${url.pathname}`;
       const handler = routes[key];
       if (!handler) throw new HttpError(404, '없는 API예요.');
-      if (url.pathname.startsWith('/api/host/') && !pinOk(req)) throw new HttpError(401, '진행자 PIN이 맞지 않아요.');
+      if (url.pathname.startsWith('/api/host/')) {
+        if (pinBlocked(req)) throw new HttpError(429, '잠시 후 다시 시도해 주세요.');
+        if (!pinOk(req)) { pinFail(req); throw new HttpError(401, '진행자 PIN이 맞지 않아요.'); }
+      }
       const body = req.method === 'POST' ? await readBody(req) : {};
       return sendJson(res, 200, handler(url.searchParams, body));
     }
@@ -409,7 +434,8 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`\n🏜️  사막에서 살아남기 서버 시작  (포트 ${PORT})`);
-    console.log(`   진행자 화면 : http://localhost:${PORT}/host   (PIN: ${HOST_PIN})`);
+    console.log(`   진행자 화면 : http://localhost:${PORT}/host`);
+    console.log(PIN_GENERATED ? `   진행자 PIN  : ${HOST_PIN}  (HOST_PIN 환경변수를 설정하지 않아 임의로 생성됨)` : ON_RAILWAY ? '   진행자 PIN  : HOST_PIN 환경변수 값' : `   진행자 PIN  : ${HOST_PIN}`);
     console.log(`   참가자 접속 : http://localhost:${PORT}/`);
     for (const list of Object.values(os.networkInterfaces())) {
       for (const n of list || []) if (n.family === 'IPv4' && !n.internal) console.log(`   같은 와이파이 : http://${n.address}:${PORT}/`);

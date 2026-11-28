@@ -29,7 +29,7 @@ function candidateUrls() {
   const isLocal = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   const list = [];
   if (!isLocal) list.push(location.origin);
-  if (info) info.urls.forEach((u) => { if (!list.includes(u)) list.push(u); });
+  if (isLocal && info) info.urls.forEach((u) => { if (!list.includes(u)) list.push(u); });
   if (!list.length) list.push(location.origin);
   return list;
 }
@@ -117,7 +117,7 @@ function nextLabel() {
 }
 
 function pinHtml() {
-  return `<div class="card pinbox"><h2>🔐 진행자 PIN</h2><p class="muted">서버를 켤 때 정한 PIN을 입력하세요. (기본값 1130)</p>
+  return `<div class="card pinbox"><h2>🔐 진행자 PIN</h2><p class="muted">서버에 설정한 HOST_PIN을 입력하세요. (내 PC에서 직접 켠 경우 기본값 1130)</p>
     <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN">
     <p><button id="pinBtn" class="btn block">입장</button></p></div>`;
 }
